@@ -1,0 +1,37 @@
+// OpenClaw Agenten-Konfiguration - Phase 1 (3 Agenten)
+// Modell-Routing läuft über OpenRouter, damit pro Rolle das passende Modell gewählt werden kann.
+{
+  agents: {
+    defaults: {
+      model: {
+        primary: "anthropic/claude-opus-4-6",
+        fallbacks: ["openrouter/anthropic/claude-sonnet-4"]
+      }
+    },
+    list: [
+      {
+        id: "projektleiter",
+        default: true,
+        workspace: "~/.openclaw/workspace-projektleiter",
+        model: { primary: "anthropic/claude-opus-4-6" },
+        persona: "vault/02-Agenten/projektleiter",
+        heartbeat: "vault/02-Agenten/projektleiter/HEARTBEAT.md"
+      },
+      {
+        id: "coder",
+        workspace: "~/.openclaw/workspace-coder",
+        model: { primary: "anthropic/claude-opus-4-6" },
+        persona: "vault/02-Agenten/coder",
+        heartbeat: "vault/02-Agenten/coder/HEARTBEAT.md"
+      },
+      {
+        id: "qa-grader",
+        workspace: "~/.openclaw/workspace-qa-grader",
+        // bewusst guenstigeres/anderes Modell fuer die Pruefung -> unabhaengige zweite Meinung
+        model: { primary: "openrouter/openai/gpt-4.1" },
+        persona: "vault/02-Agenten/qa-grader",
+        heartbeat: "vault/02-Agenten/qa-grader/HEARTBEAT.md"
+      }
+    ]
+  }
+}

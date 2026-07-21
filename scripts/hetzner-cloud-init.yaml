@@ -1,0 +1,50 @@
+#cloud-config
+# Beim Erstellen des Hetzner-Servers unter "Cloud config" einfuegen.
+# Installiert Docker, klont das Repo, traegt Secrets ein und startet OpenClaw automatisch.
+#
+# WICHTIG: Vor dem Einfuegen die Platzhalter unten ersetzen:
+#   __GITHUB_REPO_URL__      z.B. https://github.com/Krisensicher/ki-agent-setup.git
+#   __ANTHROPIC_API_KEY__
+#   __OPENAI_API_KEY__
+#   __OPENROUTER_API_KEY__
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - git
+  - curl
+  - ca-certificates
+
+runcmd:
+  # Docker installieren
+  - curl -fsSL https://get.docker.com | sh
+  - systemctl enable docker
+  - systemctl start docker
+
+  # Repo klonen
+  - mkdir -p /opt/agentur
+  - git clone __GITHUB_REPO_URL__ /opt/agentur/repo
+
+  # OpenClaw Runtime klonen (offizielles Repo)
+  - git clone https://github.com/openclaw/openclaw.git /opt/agentur/openclaw
+
+  # .env mit Secrets fuer OpenClaw anlegen
+  - |
+    cat > /opt/agentur/openclaw/.env <<'EOF'
+    ANTHROPIC_API_KEY=__ANTHROPIC_API_KEY__
+    OPENAI_API_KEY=__OPENAI_API_KEY__
+    OPENROUTER_API_KEY=__OPENROUTER_API_KEY__
+    EOF
+
+  # Config und Vault aus unserem Repo in den OpenClaw-Home-Bereich verlinken
+  - mkdir -p /root/.openclaw
+  - ln -sf /opt/agentur/repo/config/openclaw.json5 /root/.openclaw/config.json5
+  - ln -sf /opt/agentur/repo/vault /root/.openclaw/workspace
+
+  # OpenClaw per mitgeliefertem Setup-Skript starten (fragt idR nur beim ersten interaktiven Lauf nach Keys,
+  # da wir .env schon gesetzt haben, sollte es die Werte übernehmen)
+  - cd /opt/agentur/openclaw && bash ./scripts/docker/setup.sh || true
+  - cd /opt/agentur/openclaw && docker compose up -d
+
+final_message: "OpenClaw Setup abgeschlossen. Gateway sollte unter http://<server-ip>:18789 erreichbar sein."
