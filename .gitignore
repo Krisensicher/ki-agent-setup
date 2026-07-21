@@ -1,3 +1,5 @@
 .env
 node_modules
 hetzner-cloud-init.FILLED.yaml
+setup-remote.FILLED.sh
+*.FILLED.*
