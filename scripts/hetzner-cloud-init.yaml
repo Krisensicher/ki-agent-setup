@@ -1,12 +1,13 @@
 #cloud-config
 # Beim Erstellen des Hetzner-Servers unter "Cloud config" einfuegen.
-# Installiert Docker, klont das Repo, traegt Secrets ein und startet OpenClaw automatisch.
+# Installiert Docker, Tailscale, klont das Repo, traegt Secrets ein und startet OpenClaw automatisch.
 #
 # WICHTIG: Vor dem Einfuegen die Platzhalter unten ersetzen:
 #   __GITHUB_REPO_URL__      z.B. https://github.com/Krisensicher/ki-agent-setup.git
 #   __ANTHROPIC_API_KEY__
 #   __OPENAI_API_KEY__
 #   __OPENROUTER_API_KEY__
+#   __TAILSCALE_AUTHKEY__    aus tailscale.com/admin/settings/keys (leer lassen = spaeter manuell "tailscale up")
 
 package_update: true
 package_upgrade: true
@@ -15,8 +16,19 @@ packages:
   - git
   - curl
   - ca-certificates
+  - ufw
 
 runcmd:
+  # Firewall: nur SSH von aussen erlauben, der OpenClaw-Port (18789) bleibt zu
+  # und ist nur ueber Tailscale erreichbar (Zero-Trust statt offenem Port).
+  - ufw allow 22/tcp
+  - ufw allow in on tailscale0
+  - ufw --force enable
+
+  # Tailscale installieren und verbinden (privates VPN, ersetzt offene Ports)
+  - curl -fsSL https://tailscale.com/install.sh | sh
+  - tailscale up --authkey=__TAILSCALE_AUTHKEY__ --hostname=agentur-server || true
+
   # Docker installieren
   - curl -fsSL https://get.docker.com | sh
   - systemctl enable docker
@@ -29,12 +41,13 @@ runcmd:
   # OpenClaw Runtime klonen (offizielles Repo)
   - git clone https://github.com/openclaw/openclaw.git /opt/agentur/openclaw
 
-  # .env mit Secrets fuer OpenClaw anlegen
+  # .env mit Secrets fuer OpenClaw anlegen (Sandbox-Modus erzwungen: Bots laufen isoliert in Docker)
   - |
     cat > /opt/agentur/openclaw/.env <<'EOF'
     ANTHROPIC_API_KEY=__ANTHROPIC_API_KEY__
     OPENAI_API_KEY=__OPENAI_API_KEY__
     OPENROUTER_API_KEY=__OPENROUTER_API_KEY__
+    OPENCLAW_SANDBOX=true
     EOF
 
   # Config und Vault aus unserem Repo in den OpenClaw-Home-Bereich verlinken
@@ -42,9 +55,21 @@ runcmd:
   - ln -sf /opt/agentur/repo/config/openclaw.json5 /root/.openclaw/config.json5
   - ln -sf /opt/agentur/repo/vault /root/.openclaw/workspace
 
+  # Naechtlicher Backup-Cronjob: Second-Brain-Vault ins GitHub-Repo pushen
+  - |
+    cat > /opt/agentur/nightly-backup.sh <<'EOF'
+    #!/bin/bash
+    cd /opt/agentur/repo
+    git add -A
+    git commit -m "Automatisches Nacht-Backup $(date -u +%Y-%m-%dT%H:%M:%SZ)" || exit 0
+    git push
+    EOF
+  - chmod +x /opt/agentur/nightly-backup.sh
+  - (crontab -l 2>/dev/null; echo "0 3 * * * /opt/agentur/nightly-backup.sh") | crontab -
+
   # OpenClaw per mitgeliefertem Setup-Skript starten (fragt idR nur beim ersten interaktiven Lauf nach Keys,
-  # da wir .env schon gesetzt haben, sollte es die Werte übernehmen)
+  # da wir .env schon gesetzt haben, sollte es die Werte uebernehmen)
   - cd /opt/agentur/openclaw && bash ./scripts/docker/setup.sh || true
   - cd /opt/agentur/openclaw && docker compose up -d
 
-final_message: "OpenClaw Setup abgeschlossen. Gateway sollte unter http://<server-ip>:18789 erreichbar sein."
+final_message: "OpenClaw Setup abgeschlossen. Gateway nur ueber Tailscale erreichbar: http://<tailscale-ip>:18789"
